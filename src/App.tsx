@@ -14,6 +14,7 @@ import {
   Undo2,
 } from 'lucide-react';
 import { CanvasViewport } from './components/CanvasViewport';
+import { FM2000DWizard } from './components/FM2000DWizard';
 import { ImageTraceModal } from './components/ImageTraceModal';
 import { InspectorPanel } from './components/InspectorPanel';
 import { StitchPlayerBar } from './components/StitchPlayerBar';
@@ -52,6 +53,7 @@ interface BeforeInstallPromptEvent extends Event {
 }
 
 export function App() {
+  const [appMode, setAppMode] = useState<'fm2000d' | 'studio'>('fm2000d');
   const samples = useMemo(() => createSampleDesigns(), []);
   const fileImportRef = useRef<HTMLInputElement>(null);
 
@@ -93,7 +95,7 @@ export function App() {
   const showToast = useCallback((msg: string) => {
     setToast(msg);
     if (toastTimerRef.current) window.clearTimeout(toastTimerRef.current);
-    toastTimerRef.current = window.setTimeout(() => setToast(null), 2400);
+    toastTimerRef.current = window.setTimeout(() => setToast(null), 2800);
   }, []);
 
   // PWA install prompt capture
@@ -396,6 +398,55 @@ export function App() {
   const warnCount = pattern.issues.filter((i) => i.severity === 'warning').length;
   const diagStatusClass = errorCount > 0 ? 'error' : warnCount > 0 ? 'warn' : 'ok';
 
+  if (appMode === 'fm2000d') {
+    return (
+      <div className="studio-shell" style={{ gridTemplateRows: '52px 1fr' }}>
+        <header className="studio-header">
+          <div className="header-left">
+            <div className="brand-mark">
+              <div className="brand-icon" aria-hidden="true">
+                <Scissors size={16} />
+              </div>
+              <div>
+                <h1 className="brand-title">StitchAtelier Pro</h1>
+                <div className="brand-sub">Brother FM2000D（EMM1801）専用オートパンチ</div>
+              </div>
+            </div>
+          </div>
+          <div className="header-right">
+            <button
+              type="button"
+              className="btn btn-icon"
+              onClick={() => setInstallOpen(true)}
+              title="アプリ保存（ホーム画面に追加）"
+            >
+              <Smartphone size={15} />
+            </button>
+          </div>
+        </header>
+
+        <FM2000DWizard
+          onShowToast={showToast}
+          onSwitchToFreeStudio={() => setAppMode('studio')}
+        />
+
+        <InstallPwaModal
+          open={installOpen}
+          onClose={() => setInstallOpen(false)}
+          canNativeInstall={deferredInstall !== null}
+          onNativeInstall={async () => {
+            if (!deferredInstall) return;
+            await deferredInstall.prompt();
+            setDeferredInstall(null);
+            setInstallOpen(false);
+          }}
+        />
+
+        {toast && <div className="toast-banner" role="status">{toast}</div>}
+      </div>
+    );
+  }
+
   return (
     <div className="studio-shell">
       {/* Hidden SVG / PES / PEC Importer */}
@@ -423,6 +474,14 @@ export function App() {
               <div className="brand-sub">Brother PES / PEC Studio</div>
             </div>
           </div>
+          <button
+            type="button"
+            className="btn btn-sm btn-primary"
+            onClick={() => setAppMode('fm2000d')}
+            title="FM2000D 専用 4ステップ・オートパンチへ切替"
+          >
+            <Sparkles size={13} /> FM2000D オートパンチ
+          </button>
           <input
             className="design-name-input"
             value={designName}
