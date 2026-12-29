@@ -219,6 +219,7 @@ function generateFillRows(
     };
 
     appendSpan(curSpan, rows[r], reverse);
+    let curEndX = reverse ? curSpan.x1 : curSpan.x2;
 
     // Advance downward while an overlapping unused span exists on the immediate next row
     while (r + 1 < rows.length) {
@@ -226,14 +227,26 @@ function generateFillRows(
       if (nextRow.y - rows[r].y > rowStep * 1.7) break;
 
       let bestIdx = -1;
-      let bestOverlap = -1;
+      let bestScore = Infinity;
+      let bestReverse: boolean = !reverse;
+
       for (let s = 0; s < nextRow.spans.length; s++) {
         const cand = nextRow.spans[s];
         if (cand.used) continue;
         const overlap = Math.min(curSpan.x2, cand.x2) - Math.max(curSpan.x1, cand.x1);
-        if (overlap > -rowStep * 0.5 && overlap > bestOverlap) {
-          bestOverlap = overlap;
+        if (overlap <= -rowStep * 0.4) continue;
+
+        // Pick whichever endpoint of cand is closest to curEndX to avoid diagonal jumps across holes
+        const dToLeft = Math.abs(cand.x1 - curEndX);
+        const dToRight = Math.abs(cand.x2 - curEndX);
+        const minJump = Math.min(dToLeft, dToRight);
+        // Break chain if transitioning would cross a huge gap (> 3.2mm) around an eye/hole
+        if (minJump > 3.2) continue;
+
+        if (minJump < bestScore) {
+          bestScore = minJump;
           bestIdx = s;
+          bestReverse = dToRight < dToLeft;
         }
       }
       if (bestIdx === -1) break;
@@ -241,8 +254,9 @@ function generateFillRows(
       r++;
       curSpan = nextRow.spans[bestIdx];
       curSpan.used = true;
-      reverse = !reverse;
+      reverse = bestReverse;
       appendSpan(curSpan, nextRow, reverse);
+      curEndX = reverse ? curSpan.x1 : curSpan.x2;
     }
 
     if (chainRot.length >= 2) {
@@ -280,7 +294,7 @@ function generateFillUnderlay(
   const segments: GeneratedSegment[] = [];
 
   if (effective === 'center_run') {
-    // Single stabilizing centerline along the shape's major axis (ideal for eyes & small parts)
+    // Single stabilizing centerline along the shape's major axis — only if shape is convex/solid along midline!
     const rad = (-angleDeg * Math.PI) / 180;
     const rot = rotatePoints(outer, rad);
     const bbox = getBBox(rot);
@@ -290,7 +304,10 @@ function generateFillUnderlay(
       const pStart = rotatePoint({ x: midX, y: bbox.minY + margin }, -rad);
       const pEnd = rotatePoint({ x: midX, y: bbox.maxY - margin }, -rad);
       const pts = resamplePolyline([pStart, pEnd], 2.0, false);
-      if (pts.length >= 2) segments.push({ points: pts, isUnderlay: true });
+      const allInside = pts.every((p) => pointInShape(p, outer, holes));
+      if (pts.length >= 2 && allInside) {
+        segments.push({ points: pts, isUnderlay: true });
+      }
     }
     return segments;
   }

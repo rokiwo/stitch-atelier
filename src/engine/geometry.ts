@@ -297,11 +297,18 @@ export function offsetPolygon(pts: Point[], delta: number): Point[] {
     bx /= bl;
     by /= bl;
     const denom = bx * n1x + by * n1y;
-    let scale = Math.abs(denom) > 0.25 ? delta / denom : delta * 2.0;
+    let scale = Math.abs(denom) > 0.45 ? delta / denom : delta * 1.4;
     if (Math.abs(scale) > maxMiter) {
       scale = Math.sign(scale) * maxMiter;
     }
-    result.push({ x: curr.x + bx * scale, y: curr.y + by * scale });
+    const cand = { x: curr.x + bx * scale, y: curr.y + by * scale };
+    // For inward insets (underlay / cutout), never allow a vertex to spike outside the original polygon!
+    if (delta < 0 && !pointInPolygon(cand, poly)) {
+      const safe = { x: curr.x + bx * (delta * 0.45), y: curr.y + by * (delta * 0.45) };
+      result.push(pointInPolygon(safe, poly) ? safe : { x: curr.x, y: curr.y });
+    } else {
+      result.push(cand);
+    }
   }
 
   // If inset collapsed the polygon (inverted winding or tiny area), return empty

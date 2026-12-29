@@ -101,15 +101,23 @@ export function autoOptimizeLayerOrder(objects: EmbroideryObject[]): EmbroideryO
     area: obj.closed ? polygonArea(obj.points) : 0,
   }));
 
+  // Group by thread color within each tier (ordered by total area of that color descending)
+  // so the Brother machine sews all fills of one thread color before asking for a thread change!
+  const tierColorArea = new Map<string, number>();
+  for (const m of withMeta) {
+    const key = `${m.tier}:${m.obj.threadIndex}`;
+    tierColorArea.set(key, (tierColorArea.get(key) ?? 0) + m.area);
+  }
+
   withMeta.sort((a, b) => {
     if (a.tier !== b.tier) return a.tier - b.tier;
-    if (a.tier === 1 && Math.abs(b.area - a.area) > 5) {
-      return b.area - a.area; // largest background first
-    }
     if (a.obj.threadIndex !== b.obj.threadIndex) {
+      const ca = tierColorArea.get(`${a.tier}:${a.obj.threadIndex}`) ?? 0;
+      const cb = tierColorArea.get(`${b.tier}:${b.obj.threadIndex}`) ?? 0;
+      if (Math.abs(cb - ca) > 1) return cb - ca;
       return a.obj.threadIndex - b.obj.threadIndex;
     }
-    return a.idx - b.idx;
+    return b.area - a.area;
   });
 
   return withMeta.map((m) => m.obj);

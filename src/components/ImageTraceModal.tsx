@@ -1,6 +1,6 @@
 import React, { useEffect, useRef, useState } from 'react';
 import { Image as ImageIcon, Layers, Sparkles, Upload, X } from 'lucide-react';
-import { getThreadByIndex } from '../data/brotherThreads';
+import { BROTHER_THREADS, getThreadByIndex } from '../data/brotherThreads';
 import {
   traceImageDataToEmbroidery,
   type ImageTraceOptions,
@@ -27,17 +27,20 @@ interface ImageTraceModalProps {
 }
 
 const DEFAULT_OPTIONS: ImageTraceOptions = {
-  targetWidthMm: 76,
-  maxColors: 6,
+  targetWidthMm: 86,
+  maxColors: 8,
   removeOuterBackground: true,
-  bgTolerance: 28,
+  autoCrop: true,
+  removeSoftShadow: true,
+  flatten3D: true,
+  bgTolerance: 18,
   defringeStrength: 1,
-  minRegionMm2: 1.6,
+  minRegionMm2: 1.5,
   protectDetails: true,
   smoothness: 1,
   snapToBrotherThreads: true,
   addAutoOutlines: false,
-  outlineWidthMm: 1.6,
+  outlineWidthMm: 1.5,
   mode: 'illustration',
   crossSizeMm: 2.5,
 };
@@ -58,9 +61,10 @@ export const ImageTraceModal: React.FC<ImageTraceModalProps> = ({
   const [sourceImgData, setSourceImgData] = useState<ImageData | null>(null);
   const [options, setOptions] = useState<ImageTraceOptions>({
     ...DEFAULT_OPTIONS,
-    targetWidthMm: Math.min(78, Math.round(hoop.widthMm * 0.78)),
+    targetWidthMm: Math.min(86, Math.round(Math.min(hoop.widthMm, hoop.heightMm) * 0.86)),
   });
   const [disabledLabels, setDisabledLabels] = useState<Set<number>>(new Set());
+  const [threadOverrides, setThreadOverrides] = useState<Map<number, number>>(new Map());
   const [keepBackdrop, setKeepBackdrop] = useState(true);
   const [replaceExisting, setReplaceExisting] = useState(true);
   const [traceResult, setTraceResult] = useState<ImageTraceResult | null>(null);
@@ -73,11 +77,12 @@ export const ImageTraceModal: React.FC<ImageTraceModalProps> = ({
       setSourceDataUrl(url);
       setSourceName(file.name);
       setDisabledLabels(new Set());
+      setThreadOverrides(new Map());
 
       const img = new Image();
       img.onload = () => {
-        // Resize working bitmap to max 220px for sharp edges + instant real-time tuning
-        const maxSide = 220;
+        // High-resolution working bitmap (max 340px) so cropped characters stay crisp & detailed!
+        const maxSide = 340;
         const scale = Math.min(1, maxSide / Math.max(img.width, img.height));
         const w = Math.max(24, Math.round(img.width * scale));
         const h = Math.max(24, Math.round(img.height * scale));
@@ -95,20 +100,26 @@ export const ImageTraceModal: React.FC<ImageTraceModalProps> = ({
   };
 
   const loadDemoIllustration = () => {
-    const w = 200;
-    const h = 200;
+    const w = 240;
+    const h = 240;
     const c = document.createElement('canvas');
     c.width = w;
     c.height = h;
     const ctx = c.getContext('2d');
     if (!ctx) return;
 
-    // White outer background (will be cleanly flood-removed while keeping eye highlights!)
     ctx.fillStyle = '#FFFFFF';
     ctx.fillRect(0, 0, w, h);
 
-    // Ears
-    const drawCircle = (cx: number, cy: number, rx: number, ry: number, fill: string, stroke?: string, lw = 0) => {
+    const drawCircle = (
+      cx: number,
+      cy: number,
+      rx: number,
+      ry: number,
+      fill: string,
+      stroke?: string,
+      lw = 0
+    ) => {
       ctx.beginPath();
       ctx.ellipse(cx, cy, rx, ry, 0, 0, Math.PI * 2);
       ctx.fillStyle = fill;
@@ -120,29 +131,24 @@ export const ImageTraceModal: React.FC<ImageTraceModalProps> = ({
       }
     };
 
-    drawCircle(48, 52, 26, 26, '#C89262', '#2E1A0C', 5);
-    drawCircle(152, 52, 26, 26, '#C89262', '#2E1A0C', 5);
-    drawCircle(48, 52, 13, 13, '#F6B2BE');
-    drawCircle(152, 52, 13, 13, '#F6B2BE');
-
-    // Head
-    drawCircle(100, 108, 70, 66, '#C89262', '#2E1A0C', 6);
-    // Snout
-    drawCircle(100, 130, 30, 22, '#F6E8CA');
-    // Eyes (black) + White catchlights inside eyes!
-    drawCircle(72, 94, 11, 12, '#0F0F0F');
-    drawCircle(128, 94, 11, 12, '#0F0F0F');
-    drawCircle(68, 90, 4, 4, '#FFFFFF');
-    drawCircle(124, 90, 4, 4, '#FFFFFF');
-    // Cheeks
-    drawCircle(52, 120, 12, 8, '#F69EB6');
-    drawCircle(148, 120, 12, 8, '#F69EB6');
-    // Nose
-    drawCircle(100, 122, 10, 7, '#2E1A0C');
+    drawCircle(58, 62, 31, 31, '#C89262', '#2E1A0C', 6);
+    drawCircle(182, 62, 31, 31, '#C89262', '#2E1A0C', 6);
+    drawCircle(58, 62, 16, 16, '#F6B2BE');
+    drawCircle(182, 62, 16, 16, '#F6B2BE');
+    drawCircle(120, 130, 84, 79, '#C89262', '#2E1A0C', 7);
+    drawCircle(120, 156, 36, 26, '#F6E8CA');
+    drawCircle(86, 113, 13, 14, '#0F0F0F');
+    drawCircle(154, 113, 13, 14, '#0F0F0F');
+    drawCircle(82, 108, 5, 5, '#FFFFFF');
+    drawCircle(150, 108, 5, 5, '#FFFFFF');
+    drawCircle(62, 144, 14, 10, '#F69EB6');
+    drawCircle(178, 144, 14, 10, '#F69EB6');
+    drawCircle(120, 146, 12, 8, '#2E1A0C');
 
     setSourceDataUrl(c.toDataURL('image/png'));
     setSourceName('デモイラスト_クマさん.png');
     setDisabledLabels(new Set());
+    setThreadOverrides(new Map());
     setSourceImgData(ctx.getImageData(0, 0, w, h));
   };
 
@@ -150,7 +156,13 @@ export const ImageTraceModal: React.FC<ImageTraceModalProps> = ({
   useEffect(() => {
     if (!open || !sourceImgData) return;
     const timer = window.setTimeout(() => {
-      const res = traceImageDataToEmbroidery(sourceImgData, options, fabric, disabledLabels);
+      const res = traceImageDataToEmbroidery(
+        sourceImgData,
+        options,
+        fabric,
+        disabledLabels,
+        threadOverrides
+      );
       setTraceResult(res);
 
       // Draw quantized preview
@@ -168,8 +180,8 @@ export const ImageTraceModal: React.FC<ImageTraceModalProps> = ({
 
       const sCanvas = stitchCanvasRef.current;
       if (sCanvas) {
-        const cw = 320;
-        const ch = 260;
+        const cw = 340;
+        const ch = 280;
         sCanvas.width = cw;
         sCanvas.height = ch;
         const ctx = sCanvas.getContext('2d');
@@ -193,7 +205,7 @@ export const ImageTraceModal: React.FC<ImageTraceModalProps> = ({
               if (prev) {
                 const th = getThreadByIndex(st.threadIndex);
                 ctx.strokeStyle = th.hex;
-                ctx.lineWidth = Math.max(1, scale * 0.34);
+                ctx.lineWidth = Math.max(1.1, scale * 0.43);
                 ctx.beginPath();
                 ctx.moveTo(prev.x, prev.y);
                 ctx.lineTo(px, py);
@@ -206,10 +218,10 @@ export const ImageTraceModal: React.FC<ImageTraceModalProps> = ({
           }
         }
       }
-    }, 60);
+    }, 70);
 
     return () => window.clearTimeout(timer);
-  }, [open, sourceImgData, options, fabric, hoop, disabledLabels]);
+  }, [open, sourceImgData, options, fabric, hoop, disabledLabels, threadOverrides]);
 
   if (!open) return null;
 
@@ -222,28 +234,63 @@ export const ImageTraceModal: React.FC<ImageTraceModalProps> = ({
     });
   };
 
+  const changePaletteThread = (label: number, nextThreadIndex: number) => {
+    setThreadOverrides((prev) => {
+      const next = new Map(prev);
+      next.set(label, nextThreadIndex);
+      return next;
+    });
+  };
+
+  // Crop the backdrop image to the exact same cropBox so manual touch-up aligns pixel-for-pixel!
+  const buildAlignedBackdrop = (): BackdropImage | null => {
+    if (!keepBackdrop || !sourceDataUrl || !traceResult || !sourceImgData) return null;
+    const { cropBox, widthMm, heightMm } = traceResult;
+    const c = document.createElement('canvas');
+    c.width = cropBox.w;
+    c.height = cropBox.h;
+    const ctx = c.getContext('2d');
+    if (ctx) {
+      const srcC = document.createElement('canvas');
+      srcC.width = sourceImgData.width;
+      srcC.height = sourceImgData.height;
+      srcC.getContext('2d')?.putImageData(sourceImgData, 0, 0);
+      ctx.drawImage(srcC, cropBox.x, cropBox.y, cropBox.w, cropBox.h, 0, 0, cropBox.w, cropBox.h);
+      return {
+        dataUrl: c.toDataURL('image/png'),
+        name: sourceName,
+        x: 0,
+        y: 0,
+        widthMm,
+        heightMm,
+        opacity: 0.38,
+        visible: true,
+      };
+    }
+    return {
+      dataUrl: sourceDataUrl,
+      name: sourceName,
+      x: 0,
+      y: 0,
+      widthMm,
+      heightMm,
+      opacity: 0.38,
+      visible: true,
+    };
+  };
+
   const handleApply = () => {
     if (!traceResult) return;
-    const backdropObj: BackdropImage | null =
-      keepBackdrop && sourceDataUrl
-        ? {
-            dataUrl: sourceDataUrl,
-            name: sourceName,
-            x: 0,
-            y: 0,
-            widthMm: traceResult.widthMm,
-            heightMm: traceResult.heightMm,
-            opacity: 0.35,
-            visible: true,
-          }
-        : null;
-    onApplyObjects(traceResult.objects, backdropObj, replaceExisting);
+    onApplyObjects(traceResult.objects, buildAlignedBackdrop(), replaceExisting);
     onClose();
   };
 
   const handleBackdropOnly = () => {
     if (!sourceDataUrl || !sourceImgData) return;
     const ratio = sourceImgData.height / Math.max(1, sourceImgData.width);
+    const maxDim = options.targetWidthMm;
+    const wMm = ratio >= 1 ? maxDim / ratio : maxDim;
+    const hMm = ratio >= 1 ? maxDim : maxDim * ratio;
     onApplyObjects(
       [],
       {
@@ -251,8 +298,8 @@ export const ImageTraceModal: React.FC<ImageTraceModalProps> = ({
         name: sourceName,
         x: 0,
         y: 0,
-        widthMm: options.targetWidthMm,
-        heightMm: options.targetWidthMm * ratio,
+        widthMm: wMm,
+        heightMm: hMm,
         opacity: 0.45,
         visible: true,
       },
@@ -305,11 +352,19 @@ export const ImageTraceModal: React.FC<ImageTraceModalProps> = ({
             >
               <Upload size={36} color="var(--accent-indigo)" style={{ marginBottom: 10 }} />
               <div style={{ fontSize: 15, fontWeight: 700, marginBottom: 6 }}>
-                イラスト・ロゴ・写真を選択またはドロップ（PNG / JPG / WebP）
+                イラスト・3Dキャラ・ロゴ・写真を選択またはドロップ（PNG / JPG / WebP）
               </div>
-              <div style={{ fontSize: 12, color: 'var(--text-secondary)', maxWidth: 520, margin: '0 auto', lineHeight: 1.6 }}>
-                アンチエイリアス除去・外周フラッド背景抜き（目の中の白ハイライトを自動保護！）・
-                サイズに応じたタタミ／マイクロサテン自動振り分けで、実機で綺麗に縫えるデータに変換します。
+              <div
+                style={{
+                  fontSize: 12,
+                  color: 'var(--text-secondary)',
+                  maxWidth: 540,
+                  margin: '0 auto',
+                  lineHeight: 1.6,
+                }}
+              >
+                余白オートクロップ・3D陰影の自動フラット塗り化・足元影除去・外周限定背景抜き（目の中の白ハイライト保護）・
+                Brother糸への自動振り分けで、複雑なイラストも高品質な刺繍データへ自動変換します。
               </div>
               <div style={{ marginTop: 18 }}>
                 <button
@@ -329,7 +384,14 @@ export const ImageTraceModal: React.FC<ImageTraceModalProps> = ({
               {/* Left Previews */}
               <div className="trace-preview-pane">
                 <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center' }}>
-                  <span style={{ fontSize: 12, fontWeight: 700 }}>{sourceName}</span>
+                  <span style={{ fontSize: 12, fontWeight: 700 }}>
+                    {sourceName}{' '}
+                    {traceResult && (
+                      <span style={{ fontFamily: 'var(--font-mono)', fontWeight: 500, color: 'var(--text-muted)' }}>
+                        ({traceResult.widthMm.toFixed(1)} × {traceResult.heightMm.toFixed(1)} mm)
+                      </span>
+                    )}
+                  </span>
                   <button
                     type="button"
                     className="btn btn-sm"
@@ -342,7 +404,7 @@ export const ImageTraceModal: React.FC<ImageTraceModalProps> = ({
                 <div className="trace-canvases">
                   <div className="trace-canvas-box">
                     <span style={{ fontSize: 11, fontWeight: 600, color: 'var(--text-secondary)' }}>
-                      1. 減色・背景抜き・デフリンジ結果
+                      1. オートクロップ・フラット化・背景抜き
                     </span>
                     <canvas ref={quantCanvasRef} />
                   </div>
@@ -354,40 +416,80 @@ export const ImageTraceModal: React.FC<ImageTraceModalProps> = ({
                   </div>
                 </div>
 
-                {/* Extracted Palette Toggle */}
+                {/* Extracted Palette with per-color Brother thread remapping & merging */}
                 {traceResult && (
                   <div className="prop-section">
                     <div className="prop-section-title">
-                      <span>抽出されたBrother糸色（クリックで除外/復活）</span>
+                      <span>抽出された色（糸変更で同色自動統合 / チェックで除外）</span>
                       <span style={{ fontFamily: 'var(--font-mono)' }}>
-                        {traceResult.objects.length} パーツ生成
+                        {traceResult.objects.length} パーツ
                       </span>
                     </div>
-                    <div style={{ display: 'flex', flexWrap: 'wrap', gap: 6 }}>
+                    <div
+                      style={{
+                        display: 'grid',
+                        gridTemplateColumns: 'repeat(auto-fill, minmax(190px, 1fr))',
+                        gap: 6,
+                        maxHeight: 150,
+                        overflowY: 'auto',
+                      }}
+                    >
                       {traceResult.palette.map((p) => {
                         const th = getThreadByIndex(p.threadIndex);
                         return (
-                          <button
+                          <div
                             key={p.label}
-                            type="button"
-                            className="btn btn-sm"
-                            onClick={() => togglePaletteLabel(p.label)}
                             style={{
-                              opacity: p.enabled ? 1 : 0.35,
-                              textDecoration: p.enabled ? 'none' : 'line-through',
+                              display: 'flex',
+                              alignItems: 'center',
+                              gap: 5,
+                              padding: '4px 6px',
+                              borderRadius: 6,
+                              border: '1px solid var(--border-subtle)',
+                              background: 'var(--bg-surface)',
+                              opacity: p.enabled ? 1 : 0.4,
                             }}
                           >
+                            <input
+                              type="checkbox"
+                              checked={p.enabled}
+                              onChange={() => togglePaletteLabel(p.label)}
+                              title="この色を含める/除外"
+                            />
                             <span
                               style={{
-                                width: 12,
-                                height: 12,
+                                width: 14,
+                                height: 14,
                                 borderRadius: 3,
                                 background: th.hex,
                                 border: '1px solid #0003',
+                                flexShrink: 0,
                               }}
                             />
-                            #{th.code} {th.nameJa}
-                          </button>
+                            <select
+                              value={p.threadIndex}
+                              onChange={(e) =>
+                                changePaletteThread(p.label, parseInt(e.target.value, 10))
+                              }
+                              style={{
+                                flex: 1,
+                                minWidth: 0,
+                                border: 'none',
+                                background: 'transparent',
+                                fontSize: 11,
+                                fontWeight: 600,
+                                color: 'var(--text-primary)',
+                                cursor: 'pointer',
+                              }}
+                              title="同じBrother糸を選ぶと自動で1つの面に統合されます"
+                            >
+                              {BROTHER_THREADS.slice(0, 63).map((opt) => (
+                                <option key={opt.pecIndex} value={opt.pecIndex}>
+                                  #{opt.code} {opt.nameJa}
+                                </option>
+                              ))}
+                            </select>
+                          </div>
                         );
                       })}
                     </div>
@@ -398,7 +500,7 @@ export const ImageTraceModal: React.FC<ImageTraceModalProps> = ({
               {/* Right Tuning Controls */}
               <div style={{ display: 'flex', flexDirection: 'column', gap: 10 }}>
                 <div className="prop-section">
-                  <div className="prop-section-title">変換モード</div>
+                  <div className="prop-section-title">変換モード・サイズ</div>
                   <select
                     className="select-input"
                     value={options.mode}
@@ -409,20 +511,20 @@ export const ImageTraceModal: React.FC<ImageTraceModalProps> = ({
                       }))
                     }
                   >
-                    <option value="illustration">イラスト・ロゴ（タタミ＋目マイクロサテン自動判別）</option>
+                    <option value="illustration">イラスト・3Dキャラ（タタミ＋目マイクロサテン）</option>
                     <option value="line_art">線画・スタンプ（濃い線のみ三重縫い/サテン化）</option>
                     <option value="cross_stitch">クロスステッチ変換</option>
                   </select>
 
                   <div className="prop-row">
                     <label className="prop-label">
-                      <span>仕上がり横幅</span>
+                      <span>仕上がり最大サイズ（長辺）</span>
                       <span className="prop-value">{options.targetWidthMm} mm</span>
                     </label>
                     <input
                       type="range"
                       min={25}
-                      max={Math.max(95, hoop.widthMm - 4)}
+                      max={Math.max(96, Math.min(hoop.widthMm, hoop.heightMm) - 4)}
                       step={2}
                       value={options.targetWidthMm}
                       onChange={(e) =>
@@ -433,24 +535,26 @@ export const ImageTraceModal: React.FC<ImageTraceModalProps> = ({
 
                   <div className="prop-row">
                     <label className="prop-label">
-                      <span>使用色数（減色）</span>
+                      <span>抽出色数</span>
                       <span className="prop-value">{options.maxColors} 色</span>
                     </label>
                     <input
                       type="range"
                       min={2}
-                      max={12}
+                      max={14}
                       step={1}
                       value={options.maxColors}
-                      onChange={(e) =>
-                        setOptions((o) => ({ ...o, maxColors: parseInt(e.target.value, 10) }))
-                      }
+                      onChange={(e) => {
+                        setDisabledLabels(new Set());
+                        setThreadOverrides(new Map());
+                        setOptions((o) => ({ ...o, maxColors: parseInt(e.target.value, 10) }));
+                      }}
                     />
                   </div>
 
                   <div className="prop-row">
                     <label className="prop-label">
-                      <span>アンチエイリアス除去（輪郭ゴミ防止）</span>
+                      <span>アンチエイリアス除去</span>
                       <span className="prop-value">{options.defringeStrength} 回</span>
                     </label>
                     <input
@@ -504,14 +608,40 @@ export const ImageTraceModal: React.FC<ImageTraceModalProps> = ({
                 </div>
 
                 <div className="prop-section">
-                  <div className="prop-section-title">目・輪郭の保護設定</div>
+                  <div className="prop-section-title">3D絵・背景・目ディテール最適化</div>
                   <label className="prop-row-inline" style={{ fontSize: 11.5, cursor: 'pointer' }}>
-                    <span>外周の背景だけ自動透過（目の白は残す）</span>
+                    <span>余白オートクロップ（キャラを実寸いっぱいに）</span>
+                    <input
+                      type="checkbox"
+                      checked={options.autoCrop}
+                      onChange={(e) => setOptions((o) => ({ ...o, autoCrop: e.target.checked }))}
+                    />
+                  </label>
+                  <label className="prop-row-inline" style={{ fontSize: 11.5, cursor: 'pointer' }}>
+                    <span>3D陰影・グラデーションを自動でフラット塗り化</span>
+                    <input
+                      type="checkbox"
+                      checked={options.flatten3D}
+                      onChange={(e) => setOptions((o) => ({ ...o, flatten3D: e.target.checked }))}
+                    />
+                  </label>
+                  <label className="prop-row-inline" style={{ fontSize: 11.5, cursor: 'pointer' }}>
+                    <span>外周の背景だけ透過（目の白ハイライトは残す）</span>
                     <input
                       type="checkbox"
                       checked={options.removeOuterBackground}
                       onChange={(e) =>
                         setOptions((o) => ({ ...o, removeOuterBackground: e.target.checked }))
+                      }
+                    />
+                  </label>
+                  <label className="prop-row-inline" style={{ fontSize: 11.5, cursor: 'pointer' }}>
+                    <span>足元の影・薄いロゴ透かしを自動除去</span>
+                    <input
+                      type="checkbox"
+                      checked={options.removeSoftShadow}
+                      onChange={(e) =>
+                        setOptions((o) => ({ ...o, removeSoftShadow: e.target.checked }))
                       }
                     />
                   </label>
@@ -536,7 +666,7 @@ export const ImageTraceModal: React.FC<ImageTraceModalProps> = ({
                     />
                   </label>
                   <label className="prop-row-inline" style={{ fontSize: 11.5, cursor: 'pointer' }}>
-                    <span>元画像を下絵レイヤーとして残す</span>
+                    <span>位置合わせ済み元画像を下絵レイヤーに残す</span>
                     <input
                       type="checkbox"
                       checked={keepBackdrop}
@@ -559,7 +689,12 @@ export const ImageTraceModal: React.FC<ImageTraceModalProps> = ({
 
         <div className="modal-footer">
           {sourceImgData && (
-            <button type="button" className="btn" onClick={handleBackdropOnly} style={{ marginRight: 'auto' }}>
+            <button
+              type="button"
+              className="btn"
+              onClick={handleBackdropOnly}
+              style={{ marginRight: 'auto' }}
+            >
               <Layers size={14} /> トレースせず「下絵」としてだけ配置（手動なぞり用）
             </button>
           )}
