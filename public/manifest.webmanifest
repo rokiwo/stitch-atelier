@@ -1,0 +1,31 @@
+{
+  "name": "StitchAtelier — ミシン刺繍デジタイズスタジオ",
+  "short_name": "StitchAtelier",
+  "description": "画像自動トレース・筆圧サテンブラシ・目＆輪郭ズレ防止エンジン搭載のBrother PES/PEC対応刺繍データ作成スタジオ",
+  "start_url": "./",
+  "scope": "./",
+  "display": "standalone",
+  "orientation": "any",
+  "background_color": "#E9E5DC",
+  "theme_color": "#2B4162",
+  "icons": [
+    {
+      "src": "./icons/icon-192.png",
+      "sizes": "192x192",
+      "type": "image/png",
+      "purpose": "any"
+    },
+    {
+      "src": "./icons/icon-512.png",
+      "sizes": "512x512",
+      "type": "image/png",
+      "purpose": "any"
+    },
+    {
+      "src": "./icons/icon-maskable-512.png",
+      "sizes": "512x512",
+      "type": "image/png",
+      "purpose": "maskable"
+    }
+  ]
+}
